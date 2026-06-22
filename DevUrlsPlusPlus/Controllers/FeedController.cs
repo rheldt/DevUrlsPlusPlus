@@ -24,7 +24,11 @@ namespace DevUrlsPlusPlus.Controllers
             {
                 var client = httpClientFactory.CreateClient("rss");
                 var xml = await client.GetStringAsync(feedUri);
-                cache.Set(url, xml, TimeSpan.FromMinutes(15));
+                cache.Set(url, xml, new MemoryCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(15),
+                    Size = 1
+                });
                 return Content(xml, "application/xml");
             }
             catch (HttpRequestException ex)

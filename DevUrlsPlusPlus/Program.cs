@@ -1,12 +1,13 @@
 var builder = WebApplication.CreateBuilder(args);
 
 // Add caching
-builder.Services.AddMemoryCache();
+builder.Services.AddMemoryCache(o => o.SizeLimit = 200);
 
 // Add HttpClient for fetching RSS feeds
 builder.Services.AddHttpClient("rss", client =>
 {
     client.DefaultRequestHeaders.UserAgent.ParseAdd("DevUrlsPlusPlus/1.0");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/rss+xml, application/atom+xml, application/xml, text/xml");
     client.Timeout = TimeSpan.FromSeconds(15);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {

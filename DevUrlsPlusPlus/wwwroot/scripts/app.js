@@ -1,6 +1,8 @@
 const ITEMS_PER_FEED = 12;
 const REFRESH_MS = 15 * 60 * 1000; // 15 minutes
 
+let dashboardController = null;
+
 // --------------------
 // Time/date formatting
 // --------------------
@@ -98,10 +100,10 @@ function parseRSS(xml) {
 // Network
 // -------
 
-async function fetchFeed(url) {
-    const res = await fetch(`/api/feed/?url=${encodeURIComponent(url)}`, {
+async function fetchFeed(url, signal) {
+    const res = await fetch(`api/feed/?url=${encodeURIComponent(url)}`, {
         mode: "cors",
-        signal: AbortSignal.timeout(10000) // 10 seconds
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const xml = await res.text();
@@ -113,8 +115,8 @@ async function fetchFeed(url) {
 // DOM helpers
 // -----------
 
-function skeletonRows(n = 7) {
-    const widths = ["88%", "72%", "91%", "65%", "80%", "75%", "83%"];
+function skeletonRows(n = ITEMS_PER_FEED) {
+    const widths = ["88%", "72%", "91%", "65%", "80%", "75%", "83%", "70%", "86%", "78%", "93%", "68%"];
     return widths.slice(0, n).map(w => `
       <li class="article-item skeleton">
         <span class="skel-title" style="width:${w}"></span>
@@ -123,18 +125,25 @@ function skeletonRows(n = 7) {
     `).join("");
 }
 
+function safeColor(color) {
+    const c = (color || "").trim();
+    return /^#[0-9a-fA-F]{3,8}$|^[a-zA-Z]+$/.test(c) ? c : "#888888";
+}
+
 function createCard(feed) {
     const card = document.createElement("article");
     card.className = "feed-card";
     card.dataset.url = feed.url;
+    const color = safeColor(feed.color);
     card.innerHTML = `
-      <header class="feed-header" style="--accent:${feed.color}">
-        <span class="feed-dot" style="background:${feed.color}"></span>
-        <h2 class="feed-name">${feed.name}</h2>
+      <header class="feed-header" style="--accent:${color}">
+        <span class="feed-dot" style="background:${color}"></span>
+        <h2 class="feed-name"></h2>
         <span class="feed-meta loading">loading…</span>
       </header>
       <ul class="article-list">${skeletonRows()}</ul>
     `;
+    card.querySelector(".feed-name").textContent = feed.name;
     return card;
 }
 
@@ -175,29 +184,39 @@ function fillCard(card, articles) {
 function errorCard(card, msg) {
     card.querySelector(".feed-meta").className = "feed-meta error";
     card.querySelector(".feed-meta").textContent = "failed";
-    card.querySelector(".article-list").innerHTML = `<li class="feed-error">Could not load feed — ${msg}</li>`;
+    const li = document.createElement("li");
+    li.className = "feed-error";
+    li.textContent = `Could not load feed — ${msg}`;
+    const list = card.querySelector(".article-list");
+    list.innerHTML = "";
+    list.appendChild(li);
 }
 
 // ----
 // Core
 // ----
 
-async function loadCard(feed, card) {
+async function loadCard(feed, card, signal) {
     try {
-        const articles = await fetchFeed(feed.url);
+        const articles = await fetchFeed(feed.url, signal);
         fillCard(card, articles);
     } catch (err) {
+        if (err.name === "AbortError") return;
         errorCard(card, err.message);
     }
 }
 
 function buildDashboard() {
+    if (dashboardController) dashboardController.abort();
+    dashboardController = new AbortController();
+    const { signal } = dashboardController;
+
     const grid = document.getElementById("grid");
     grid.innerHTML = "";
     FEEDS.forEach(feed => {
         const card = createCard(feed);
         grid.appendChild(card);
-        loadCard(feed, card);
+        loadCard(feed, card, signal);
     });
     document.getElementById("last-refresh").textContent =
         `Refreshed ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
